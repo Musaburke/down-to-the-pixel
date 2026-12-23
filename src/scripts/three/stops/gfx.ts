@@ -6,7 +6,7 @@
    opens into the three small lights every pixel is made of: red, green and blue, mixed by brightness into the warm
    cream of the letter. Lies flat, top of the letter toward -z. One unit is about 10 mm. */
 import * as THREE from 'three';
-import { roundBox } from '../geometry.ts';
+import { roundBox, loop, sweep } from '../geometry.ts';
 
 const CELLS = 20, PITCH = 0.24, S = CELLS * PITCH;          // the pixel grid: 20 x 20 cells, 4.8 units across
 export const DRAW = new THREE.Vector3(9, -48, -7.6);        // centre of the drawing, on the top of its plate
@@ -105,12 +105,15 @@ export function buildGfx(): Gfx {
   const plate = new THREE.Mesh(roundBox(PLATE, 0.14, PLATE, 0.05, { seg: [10, 4, 10] }), new THREE.MeshPhysicalMaterial({ map: pm.map, roughness: 0.5, clearcoat: 0.45, clearcoatRoughness: 0.3, emissive: 0xe9d4ad, emissiveMap: pm.grid, emissiveIntensity: 0 }));
   { const g = plate.geometry, p = g.attributes.position!, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / PLATE + 0.5; uv[i * 2 + 1] = 0.5 - p.getZ(i) / PLATE; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
   plate.position.set(DRAW.x, top - 0.14, DRAW.z); plate.receiveShadow = true; group.add(plate);
+  // its machined frame: a bronze rail round the slab, chamfered, with a fine groove
+  const frame = new THREE.Mesh(sweep(loop(PLATE, PLATE, 0.09, 10), [[-0.09, 0.012], [-0.075, 0.03], [-0.03, 0.03], [-0.022, 0.018], [-0.01, 0.018], [-0.002, 0.03], [0.045, 0.03], [0.065, 0.01], [0.065, -0.13], [0.045, -0.15], [-0.05, -0.15]]),
+    new THREE.MeshPhysicalMaterial({ color: 0x6f5e4a, metalness: 0.8, roughness: 0.38, envMapIntensity: 1.3, side: THREE.DoubleSide, transparent: true })); frame.position.set(DRAW.x, top, DRAW.z); group.add(frame);
   const plateMat = plate.material as THREE.MeshPhysicalMaterial;
 
   // The pixels: one tile per cell, sunk into the plate until the fill reaches it; then it rises by how much of it the
   // letter covers and glows by the same amount. Empty cells come up as dark tiles, so the whole raster shows.
   const T = PITCH * 0.86, TH = 0.16, uFill = { value: 0 }, uLit = { value: 0 }, uSink = { value: 0 };
-  const tileGeo = roundBox(T, TH, T, 0.035, { seg: [3, 3, 3] });
+  const tileGeo = roundBox(T, TH, T, 0.035, { seg: [6, 5, 6], dish: 0.008 });
   const aTile = new THREE.InstancedBufferAttribute(new Float32Array(CELLS * CELLS * 2), 2); tileGeo.setAttribute('aTile', aTile);
   const tileMat = new THREE.MeshPhysicalMaterial({ color: 0x2a2018, roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.22, emissive: 0xffb76c });
   tileMat.onBeforeCompile = (sh) => {
@@ -151,11 +154,15 @@ export function buildGfx(): Gfx {
         float stripe = 1.0 - smoothstep(-aa, aa, sdRB(vec2((fract(k) - 0.5) / 3.0, f.y - 0.5), vec2(0.118, 0.43), 0.05));
         float core = 0.62 + 0.38 * (1.0 - smoothstep(0.0, 0.45, abs(f.y - 0.5))) * (1.0 - smoothstep(0.0, 0.5, abs(fract(k) - 0.5)));
         vec3 hue = sub < 0.5 ? vec3(1.0, 0.16, 0.07) : sub < 1.5 ? vec3(0.22, 1.0, 0.18) : vec3(0.16, 0.32, 1.0);
+        vec2 q = vec2(fract(k), f.y);
+        float notch = smoothstep(-aa, aa, sdRB(q - vec2(0.76, 0.12), vec2(0.13, 0.055), 0.02));              // each light's own tiny switch, dark in its corner
+        float ribs = 1.0 - 0.1 * smoothstep(0.35, 0.5, abs(fract(f.y * 24.0) - 0.5)) * (1.0 - smoothstep(0.01, 0.03, aa)); // fine ridges, only once they are wide enough to draw
+        core *= mix(0.12, 1.0, notch) * ribs * (1.0 + 0.55 * exp(-dot((q - 0.5) * vec2(2.4, 2.0), (q - 0.5) * vec2(2.4, 2.0)) * 2.0)); // hottest in the middle
         float w = sub < 0.5 ? 1.0 : sub < 1.5 ? 0.8 : 0.5;                                         // red full, green most, blue half: together, warm cream
         vec3 lights = hue * stripe * (w * cov * core * 0.62 + 0.01);                                // unlit stripes keep a trace of their filter colour
         totalEmissiveRadiance = mix(lights, mixed, uMix) * uScreen;`);
   };
-  screenMat.customProgramCacheKey = () => 'gfx-screen';
+  screenMat.customProgramCacheKey = () => 'gfx-screen-2';
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(S, S), screenMat); screen.rotation.x = -Math.PI / 2; screen.position.set(DRAW.x, top + 0.002, DRAW.z); screen.visible = false; screen.renderOrder = 3; group.add(screen);
 
   // The ending: the screen widens past the frame (a large matte panel fades in over the plate's bronze edge), and a
@@ -242,6 +249,7 @@ export function buildGfx(): Gfx {
   };
   const ending = (widen: number, caretK: number, blink: number) => {
     (display.material as THREE.MeshPhysicalMaterial).opacity = widen; display.visible = widen > 0.001;
+    frame.material.opacity = 1 - THREE.MathUtils.smoothstep(widen, 0, 0.6); frame.visible = frame.material.opacity > 0.01; // the frame goes as the screen runs on past it
     caretMat.opacity = caretK * blink; caret.visible = caretMat.opacity > 0.001;
   };
   const tx = DRAW.x + (TARGET.i - (CELLS - 1) / 2) * PITCH, tz = DRAW.z + (TARGET.j - (CELLS - 1) / 2) * PITCH;

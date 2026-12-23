@@ -48,7 +48,7 @@ export function roundBox(w: number, h: number, d: number, r: number, { taper = 0
     p.set(bunch(pos.getX(i)) * w, bunch(pos.getY(i)) * h, bunch(pos.getZ(i)) * d);
     inner.set(clamp(p.x, -hw + r, hw - r), clamp(p.y, -hh + r, hh - r), clamp(p.z, -hd + r, hd - r));
     const n = p.clone().sub(inner); if (n.lengthSq() > 0) p.copy(inner).addScaledVector(n.normalize(), r);
-    const f = Math.pow((p.y + hh) / h, 1.25); // slight curve in the skirt
+    const f = Math.pow(Math.max(0, p.y + hh) / h, 1.25); // slight curve in the skirt
     p.x *= 1 - ix * f / hw; p.z *= 1 - iz * f / hd; p.y += hh;
     if (dish) p.y += DISH(p.x, hxTop, dish) * clamp((p.y - (h - r * 1.6)) / (r * 1.6));
     pos.setXYZ(i, p.x, p.y, p.z);

@@ -3,14 +3,14 @@
    block by block, from where the message arrives. One unit is about 10 mm. Board, package and die are drawn once into
    canvases; the small parts on the board are instanced. */
 import * as THREE from 'three';
-import { roundBox } from '../geometry.ts';
+import { roundBox, loop, sweep } from '../geometry.ts';
 
 export const BOARD_Y = -27.05;
 export const CHIP = new THREE.Vector3(9, BOARD_Y, -7); // centre of the processor package, on the board
 const BOARD = { x0: -6, z0: -21, size: 30 };          // the board's square, in world x and z
 
 const mulberry = (a: number) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const canvas = (n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); if (!g) throw new Error('2D canvas unavailable'); return [c, g] as const; };
+const canvas = (n: number, k = 1) => { const c = document.createElement('canvas'); c.width = c.height = n * k; const g = c.getContext('2d'); if (!g) throw new Error('2D canvas unavailable'); if (k !== 1) g.scale(k, k); return [c, g] as const; };
 const tex = (cv: HTMLCanvasElement, srgb = false) => { const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
 
 // The data pair's route across the board, centre line, in world x and z: down from the socket, a 45° turn, across, into the package's edge.
@@ -123,15 +123,24 @@ function boardMaps(parts: Part[]) {
   // the processor's outline and corner mark on the board
   c.strokeRect(X(CHIP.x - 2.42, s), Z(CHIP.z - 2.42, s), 4.84 * s, 4.84 * s);
   c.beginPath(); c.moveTo(X(CHIP.x - 2.6, s), Z(CHIP.z + 2.6, s)); c.lineTo(X(CHIP.x - 2.6, s), Z(CHIP.z + 2.2, s)); c.lineTo(X(CHIP.x - 2.2, s), Z(CHIP.z + 2.6, s)); c.fill();
+  // soften the relief: hard one-texel steps turn into saw teeth along the diagonal tracks
+  for (const d of [2, 1]) for (const [dx, dy, a] of [[d, 0, 0.5], [0, d, 0.5], [-d, -d, 0.33]] as const) { h.globalAlpha = a; h.drawImage(hc, dx, dy); }
+  h.globalAlpha = 1;
   return { map: tex(cc, true), mr: tex(mc), bump: tex(hc) };
 }
 
 /** The package substrate's top: brown laminate with a faint weave, a gold corner mark, test pads along the edge. */
 function substrateMap() {
-  const n = 1024, [cv, c] = canvas(n), r = mulberry(9);
+  const n = 1024, [cv, c] = canvas(n, 2), r = mulberry(9);
   c.fillStyle = '#241a11'; c.fillRect(0, 0, n, n);
   for (let i = 0; i < 2200; i++) { c.fillStyle = `rgba(${r() > 0.5 ? '70,52,34' : '10,7,5'},${0.08 + r() * 0.1})`; c.fillRect(r() * n, r() * n, 2 + r() * 12, 1 + r() * 2); }
   for (let y = 0; y < n; y += 6) { c.fillStyle = 'rgba(0,0,0,0.05)'; c.fillRect(0, y, n, 2); }
+  // the fan-out: fine tracks under the mask, spreading from the die to the package's edge, each ending in a tiny via
+  for (let side = 0; side < 4; side++) { c.save(); c.translate(n / 2, n / 2); c.rotate(side * Math.PI / 2);
+    for (let i = 0; i < 58; i++) { const u = (i - 28.5) / 28.5, x0 = u * 178, x1 = u * 400, y1 = 260 + (1 - Math.abs(u)) * 40 + (i % 3) * 14, run = Math.abs(x1 - x0), end = Math.min(470, y1 + run + 30 + r() * 70);
+      c.strokeStyle = `rgba(150,112,66,${0.2 + r() * 0.14})`; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x0, 208); c.lineTo(x0, y1 - 20); c.lineTo(x0 + Math.sign(u) * Math.min(run, end - y1), Math.min(end, y1 - 20 + run)); c.lineTo(x0 + Math.sign(u) * Math.min(run, end - y1), end); c.stroke();
+      c.fillStyle = 'rgba(176,136,78,0.5)'; c.beginPath(); c.arc(x0 + Math.sign(u) * Math.min(run, end - y1), end, 2.6, 0, 7); c.fill(); }
+    c.restore(); }
   c.fillStyle = '#b08c4c';
   for (let i = 0; i < 46; i++) { const t = 40 + i * 20.5; for (const [x, y] of [[t, 10], [t, n - 16], [10, t], [n - 16, t]] as const) c.fillRect(x, y, 6, 6); }
   c.beginPath(); c.moveTo(18, n - 18); c.lineTo(18, n - 70); c.lineTo(70, n - 18); c.fill();
@@ -203,7 +212,10 @@ function passives(list: { x: number; y: number; z: number; w: number; d: number;
     o.position.set(p.x, p.y, p.z); o.rotation.set(0, -p.rot, 0); o.scale.set(p.w * 0.66, p.h * 0.94, p.d * 0.96); o.updateMatrix(); body.setMatrixAt(i, o.matrix); body.setColorAt(i, col.setHex(p.color));
     for (const e of [-1, 1]) { o.position.set(p.x + Math.cos(p.rot) * e * p.w * 0.41, p.y, p.z + Math.sin(p.rot) * e * p.w * 0.41); o.scale.set(p.w * 0.2, p.h, p.d); o.updateMatrix(); ends.setMatrixAt(i * 2 + (e > 0 ? 1 : 0), o.matrix); }
   });
-  return [body, ends];
+  // solder: a low bright fillet where each end meets its pad
+  const joints = new THREE.InstancedMesh(roundBox(1, 1, 1, 0.08, { taper: 0.5, seg: [2, 2, 2] }), tin, list.length * 2);
+  list.forEach((p, i) => { for (const e of [-1, 1]) { o.position.set(p.x + Math.cos(p.rot) * e * p.w * 0.5, p.y, p.z + Math.sin(p.rot) * e * p.w * 0.5); o.rotation.set(0, -p.rot, 0); o.scale.set(p.w * 0.36, p.h * 0.34, p.d * 1.18); o.updateMatrix(); joints.setMatrixAt(i * 2 + (e > 0 ? 1 : 0), o.matrix); } });
+  return [body, ends, joints];
 }
 
 export interface Cpu {
@@ -218,7 +230,7 @@ export interface Cpu {
 export function buildCpu(): Cpu {
   const group = new THREE.Group(), r = mulberry(12);
   const parts = layout(), maps = boardMaps(parts);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(BOARD.size, 0.16, BOARD.size), new THREE.MeshPhysicalMaterial({ map: maps.map, roughnessMap: maps.mr, metalnessMap: maps.mr, roughness: 1, metalness: 1, bumpMap: maps.bump, bumpScale: 0.35, clearcoat: 0.35, clearcoatRoughness: 0.38 }));
+  const board = new THREE.Mesh(new THREE.BoxGeometry(BOARD.size, 0.16, BOARD.size), new THREE.MeshPhysicalMaterial({ map: maps.map, roughnessMap: maps.mr, metalnessMap: maps.mr, roughness: 1, metalness: 1, bumpMap: maps.bump, bumpScale: 0.9, clearcoat: 0.35, clearcoatRoughness: 0.38 }));
   board.position.set(BOARD.x0 + BOARD.size / 2, BOARD_Y - 0.08, BOARD.z0 + BOARD.size / 2); board.receiveShadow = true; group.add(board);
 
   const nickel = new THREE.MeshPhysicalMaterial({ color: 0xcfc6b4, metalness: 1, roughness: 0.3, envMapIntensity: 1.6 });
@@ -235,16 +247,33 @@ export function buildCpu(): Cpu {
     if (p.kind === 'chip') { const m = new THREE.Mesh(roundBox(p.w, p.h, p.d, 0.012, { seg: [3, 2, 3] }), black); m.position.set(p.x, BOARD_Y, p.z); group.add(m); }
     else if (p.kind === 'coil') { const m = new THREE.Mesh(roundBox(p.w, p.h, p.d, 0.05, { seg: [5, 4, 5] }), new THREE.MeshPhysicalMaterial({ color: 0x2c2722, metalness: 0.4, roughness: 0.5 })); m.position.set(p.x, BOARD_Y, p.z); group.add(m); }
   }
+  // the chips' legs: bent out of the side, down, and flat onto their pads; and the moulded dimple that marks pin one
+  const chips = parts.filter((p) => p.kind === 'chip'), legs: THREE.Matrix4[] = [], at = new THREE.Object3D();
+  for (const p of chips) for (let k = 0; k < 4; k++) { const q = Math.max(3, Math.round(p.w / 0.11)); for (let j = 0; j < q; j++) {
+    const t = (j - (q - 1) / 2) * (p.w * 0.8 / q), e = (k < 2 ? p.d : p.w) * 0.5 - 0.006, [x, z] = k === 0 ? [t, -e] : k === 1 ? [t, e] : k === 2 ? [-e, t] : [e, t];
+    at.position.set(p.x + x!, BOARD_Y, p.z + z!); at.rotation.set(0, [Math.PI / 2, -Math.PI / 2, Math.PI, 0][k]!, 0); at.scale.set(1, 1, 1); at.updateMatrix(); legs.push(at.matrix.clone()); } }
+  const legShape = new THREE.Shape(([[0, 0.046], [0.022, 0.046], [0.034, 0.04], [0.042, 0.012], [0.05, 0.01], [0.08, 0.01], [0.08, 0], [0.044, 0], [0.034, 0.006], [0.026, 0.034], [0.018, 0.037], [0, 0.037]] as const).map(([x, y]) => new THREE.Vector2(x, y)));
+  const legGeo = new THREE.ExtrudeGeometry(legShape, { depth: 0.032, bevelEnabled: false }); legGeo.translate(0, 0, -0.016);
+  const legMesh = new THREE.InstancedMesh(legGeo, tin, legs.length); legs.forEach((m, i) => legMesh.setMatrixAt(i, m)); group.add(legMesh);
+  const dimples = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 0.002, 24), new THREE.MeshPhysicalMaterial({ color: 0x2b241e, roughness: 0.28, clearcoat: 0.5 }), chips.length);
+  chips.forEach((p, i) => { at.position.set(p.x - p.w * 0.34, BOARD_Y + p.h + 0.0005, p.z - p.d * 0.34); at.rotation.set(0, 0, 0); at.scale.set(p.w * 0.055, 1, p.w * 0.055); at.updateMatrix(); dimples.setMatrixAt(i, at.matrix); }); group.add(dimples);
+  // the coils' terminals, folded up their ends
+  const coils = parts.filter((p) => p.kind === 'coil'), terms = new THREE.InstancedMesh(roundBox(0.05, 0.3, 0.34, 0.012, { seg: [3, 3, 3] }), tin, coils.length * 2);
+  coils.forEach((p, i) => { for (const e of [0, 1]) { at.position.set(p.x + (e ? 1 : -1) * (p.w * 0.5 - 0.012), BOARD_Y, p.z); at.rotation.set(0, 0, 0); at.scale.set(1, 1, 1); at.updateMatrix(); terms.setMatrixAt(i * 2 + e, at.matrix); } }); group.add(terms);
   // polymer capacitors: dark aluminium cans with a rounded top and a scored cross
-  const canGeo = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.2, 0), new THREE.Vector2(0.2, 0.4), new THREE.Vector2(0.19, 0.44), new THREE.Vector2(0.16, 0.455), new THREE.Vector2(0, 0.455)], 32);
+  const canGeo = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.19, 0.04), new THREE.Vector2(0.2, 0.05), new THREE.Vector2(0.2, 0.09), new THREE.Vector2(0.187, 0.105), new THREE.Vector2(0.187, 0.12), new THREE.Vector2(0.2, 0.135), new THREE.Vector2(0.2, 0.41), new THREE.Vector2(0.19, 0.44), new THREE.Vector2(0.16, 0.455), new THREE.Vector2(0, 0.455)], 32);
   const canMat = new THREE.MeshPhysicalMaterial({ color: 0x3a3029, metalness: 0.8, roughness: 0.35, clearcoat: 0.4 });
-  for (const p of parts.filter((q) => q.kind === 'can')) { const m = new THREE.Mesh(canGeo, canMat); m.position.set(p.x, BOARD_Y, p.z); group.add(m); }
+  for (const p of parts.filter((q) => q.kind === 'can')) { const m = new THREE.Mesh(canGeo, canMat); m.position.set(p.x, BOARD_Y, p.z); group.add(m);
+    const foot = new THREE.Mesh(roundBox(0.43, 0.05, 0.43, 0.02, { seg: [3, 2, 3] }), black); foot.position.copy(m.position); group.add(foot); // the moulded base it is crimped onto
+    for (const a of [Math.PI / 4, -Math.PI / 4]) { const cut = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.002, 0.008), black); cut.position.set(p.x, BOARD_Y + 0.4555, p.z); cut.rotation.y = a; group.add(cut); } }
 
   /* ---------- the package: substrate, small parts round the die, the lid ---------- */
   const substrate = new THREE.Mesh(roundBox(4.6, 0.12, 4.6, 0.05, { seg: [8, 4, 8] }), new THREE.MeshPhysicalMaterial({ map: substrateMap(), roughness: 0.62, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
   { const g = substrate.geometry, p = g.attributes.position!, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / 4.6 + 0.5; uv[i * 2 + 1] = 0.5 - p.getZ(i) / 4.6; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
   substrate.position.copy(CHIP); group.add(substrate);
   const top = CHIP.y + 0.12;
+  // what the lid leaves behind: the bead of dark sealant that held its flange down
+  const seal = new THREE.Mesh(sweep(loop(3.62, 3.62, 0.22, 10), [[0.075, 0], [0.055, 0.012], [0, 0.018], [-0.055, 0.012], [-0.075, 0]]), new THREE.MeshPhysicalMaterial({ color: 0x1b1612, roughness: 0.55, side: THREE.DoubleSide })); seal.position.set(CHIP.x, top, CHIP.z); group.add(seal);
   // capacitors on the package, in clusters between the lid's flange and the edge, clear of where the tracks come in
   const pkg: Parameters<typeof passives>[0] = [];
   for (let side = 0; side < 4; side++) for (const centre of [-1.05, 0.95]) {
@@ -270,10 +299,10 @@ export function buildCpu(): Cpu {
         vec4 gm = texture2D(emissiveMap, vEmissiveMapUv);
         float t = uWave * 1.4 - distance(vEmissiveMapUv, vec2(0.0, 0.5)) / 1.12 - gm.g * 0.32; // from the middle of the left edge, each patch at its own moment
         float on = smoothstep(0.0, 0.02, t), flash = on * (1.0 - smoothstep(0.0, 0.16, t));
-        float fine = clamp(0.35 + 5.0 * dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.35, 1.6); // the cells' own pattern shows through the light
+        float fine = clamp(0.1 + 15.0 * dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1, 2.4); // the cells' own pattern shows through the light
         totalEmissiveRadiance = emissive * gm.r * fine * (on * 0.34 + flash * 1.1);`);
   };
-  dieMat.customProgramCacheKey = () => 'die-wave-2';
+  dieMat.customProgramCacheKey = () => 'die-wave-3';
   const dieMesh = new THREE.Mesh(roundBox(1.7, 0.1, 1.7, 0.012, { seg: [4, 2, 4] }), dieMat); dieMesh.position.set(CHIP.x, top, CHIP.z); group.add(dieMesh);
   { const g = dieMesh.geometry, p = g.attributes.position!, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / 1.7 + 0.5; uv[i * 2 + 1] = 0.5 - p.getZ(i) / 1.7; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
 
