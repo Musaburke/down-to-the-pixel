@@ -10,8 +10,8 @@ export const SHOTS: Shot[] = [
   { id: 'key',          t: 0.32, pos: [3.1, 2.9, 3.8],   target: [0, 1.4, 0],  fov: 34, roll: 0,  ease: 'inOut'  }, // macro over the spacebar (v3: raised from y 1.55, a full board hides the side face)
   { id: 'key-hold',     t: 0.44, pos: [2.9, 2.8, 3.55],  target: [0, 1.35, 0], fov: 34, roll: 0,  ease: 'inOut'  }, // macro dwell, creep in (v3: raised with the macro)
   { id: 'swing',        t: 0.62, pos: [4.2, 0.9, 8.6],   target: [0, 0.9, 0],  fov: 28, roll: -4, ease: 'in'     }, // swinging down to the side, rolled
-  { id: 'section',      t: 0.80, pos: [0, 0.85, 19.6],   target: [0, 0.85, 0], fov: 20, roll: 0,  ease: 'out'    }, // side-on cross-section, narrow lens
-  { id: 'section-hold', t: 1.00, pos: [0, 0.85, 18.8],   target: [0, 0.82, 0], fov: 20, roll: 0,  ease: 'linear' }, // dwell on the closed switch
+  { id: 'section',      t: 0.80, pos: [0, 0.6, 15.9],    target: [0, 0.6, 0], fov: 20, roll: 0,  ease: 'out'    }, // side-on cross-section, narrow lens
+  { id: 'section-hold', t: 1.00, pos: [0, 0.6, 15.2],    target: [0, 0.56, 0], fov: 20, roll: 0,  ease: 'linear' }, // dwell on the closed switch
 ];
 // Part windows [a, b] in progress p. Each starts before the previous move ends (about 25% overlap).
 export const PARTS: Record<string, [number, number]> = {

@@ -7,7 +7,7 @@ import { boxUV } from './three/geometry.ts';
 import { DESK_Y, BOARD, CAP, capGeo, decalGeo, sculpt, buildBoard } from './three/stops/board.ts';
 import { buildSwitch } from './three/stops/switch.ts';
 import { buildCorner } from './three/stops/corner.ts';
-import { buildCable } from './three/stops/cable.ts';
+import { buildCable, LEAD_TOP } from './three/stops/cable.ts';
 import { buildCpu, CHIP, BOARD_Y } from './three/stops/cpu.ts';
 import { buildGfx, DRAW } from './three/stops/gfx.ts';
 import { split as splitText } from './text.ts';
@@ -281,9 +281,9 @@ if (renderer) {
     desk.visible = away < 0.999;
     board.caps.forEach((o) => { o.visible = boardAway < 0.999; });
     heroAO.value = 1 - boardAway;
-    cap.position.y = 0.72 - Math.min(press, PRE) + 2.25 * ex;
-    topH.position.y = 0.25 + 1.3 * ex;
-    botH.position.y = -0.375 - 1.1 * ex;
+    cap.position.y = 0.72 - Math.min(press, PRE) + 1.5 * ex;
+    topH.position.y = 0.25 + 0.82 * ex;
+    botH.position.y = -0.375 - 0.75 * ex;
     stem.position.y = 0.075 - press;
     setSpring((stem.position.y - SPRING_BASE) / SPRING_H);
     const c = part(p, 'contacts');
@@ -305,7 +305,7 @@ if (renderer) {
     if (cable && cpu && gfx) { // the later stops, once built
     if (fullP > SPAN) { // stop 3: the bead falls out of the switch onto the lead, then rides the data pair
       const drop = cpart('beadDrop'), ride = cpart('ride', 'linear');
-      cable.beadAt(cable.uAt(Math.min(-2.3, camTgt.y - 0.9)), v1); // rides a little ahead of where the camera looks, so it leads the way down
+      cable.beadAt(cable.uAt(Math.min(LEAD_TOP, camTgt.y - 0.9)), v1); // rides a little ahead of where the camera looks, so it leads the way down
       if (drop < 1) beadAt.lerp(v1, drop); else beadAt.copy(v1);
       if (fullP > CPU_PARTS.tracks[0]) { // stop 4: out of the plug, along the tracks, onto the die
         const tr = seg(fullP, ...CPU_PARTS.tracks), into = seg(fullP, ...CPU_PARTS.into);
@@ -410,7 +410,7 @@ if (renderer) {
   const cableLabels = labels('.cable-notes', [[-110, -40, -1], [120, -30, 1], [-120, 40, -1], [100, 30, 1]]);
   const cpuLabels = labels('.cpu-notes', [[-200, -150, -1], [-150, 130, -1], [120, -70, 1]]);
   const pxLabels = labels('.px-notes', [[-50, 70, -1], [0, 110, 1], [50, 70, 1]]);
-  const gfxLabels = labels('.gfx-notes', [[-130, -60, -1], [10, 80, 1], [-10, -170, -1]]); // the later two in the dark below and above the plate
+  const gfxLabels = labels('.gfx-notes', [[-130, -60, -1], [10, 80, 1], [-10, -205, -1]]); // the later two in the dark below and above the plate
   function annotateLater() {
     if (!gfx) return;
     cableLabels(cpart('notes', 'linear') * (1 - seg(fullP, CABLE_END + 0.02, CABLE_END + 0.04)), cable.anchors); // the plug's label stays until the plug is in its socket
