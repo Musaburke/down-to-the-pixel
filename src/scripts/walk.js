@@ -3,8 +3,9 @@ import { P0, old, RIG, TEXT_RIG, SPAN, pre, CABLE_PARTS, CABLE_END, CPU_PARTS, i
 import { clamp, seg, lerp, part } from './choreo/seg.ts';
 import { makeFlow } from './choreo/flow.ts';
 import { tex, grainNormal, blobTex, grainTile, legend, softRect, braidTex } from './three/textures.ts';
-import { roundBox, strip, boxUV } from './three/geometry.ts';
+import { boxUV } from './three/geometry.ts';
 import { DESK_Y, BOARD, CAP, capGeo, decalGeo, sculpt, buildBoard } from './three/stops/board.ts';
+import { buildSwitch } from './three/stops/switch.ts';
 import { buildCorner } from './three/stops/corner.ts';
 import { buildCable } from './three/stops/cable.ts';
 import { buildCpu, CHIP, BOARD_Y } from './three/stops/cpu.ts';
@@ -126,11 +127,13 @@ if (renderer) {
   // A clear moulding is see-through where you look straight at it and solid where its wall turns edge-on.
   // That edge is what says "hollow shell": without it a tinted box reads as a solid block.
   const shellLook = (m) => { m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',
-    'float edgeOn = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 1.7); diffuseColor.a = mix(diffuseColor.a * 0.3, min(1.0, diffuseColor.a * 2.6), edgeOn);\n#include <opaque_fragment>'); }; return m; };
+    'float edgeOn = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 1.7); diffuseColor.a = mix(diffuseColor.a * 0.22, min(1.0, diffuseColor.a * 2.8), edgeOn); outgoingLight = outgoingLight * 1.25 + vec3(0.34, 0.26, 0.17) * edgeOn * edgeOn;\n#include <opaque_fragment>'); }; return m; };
   const topMat = shellLook(smoke(0xc9beae, 0.34)), botMat = shellLook(smoke(0x9a8f82, 0.4)); // smoked polycarbonate halves
-  const stemMat = physical({ color: 0xa8662f, roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.2, sheen: 0.4, sheenColor: 0xffb070, transparent: true, opacity: 0.92 }); // amber stem
+  const stemMat = physical({ color: 0xb4712f, vertexColors: true, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.16, envMapIntensity: 1.5, normalMap: pbt, normalScale: new THREE.Vector2(0.03, 0.03) }); // amber stem
+  stemMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', // light carried through the thin edges of the plastic
+    'float thin = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.2); outgoingLight += vec3(0.55, 0.27, 0.08) * thin * 0.5;\n#include <opaque_fragment>'); };
   const springMat = physical({ color: 0xcfd2d6, metalness: 1, roughness: 0.28 }); // polished steel
-  const brass = (c) => physical({ color: c, metalness: 1, roughness: 0.3, envMapIntensity: 2.2, emissive: 0xcd8939, emissiveIntensity: 0 });
+  const brass = (c) => physical({ color: c, metalness: 0.92, roughness: 0.34, envMapIntensity: 3.2, emissive: 0xcd8939, emissiveIntensity: 0 });
   const contactMat = brass(0xc9a24d), contactMat2 = brass(0xb88f3e);
   const pinMat = physical({ color: 0xc9a24d, metalness: 1, roughness: 0.3, envMapIntensity: 2 });
   const postMat = physical({ color: 0x2e2b28, roughness: 0.5 });
@@ -181,43 +184,11 @@ if (renderer) {
   const bounce = new THREE.DirectionalLight(0xffdcb8, 0); bounce.position.set(18, 7, 50); scene.add(bounce); // lamplight coming back off the room, so the near faces are not black
 
   /* ---------- the switch ---------- */
-  const topH = new THREE.Group(), topMesh = new THREE.Mesh(roundBox(1.4, 0.5, 1.4, 0.07, { taper: 0.2, seg: [10, 6, 10] }), topMat);
-  topMesh.position.y = -0.25; topMesh.renderOrder = 2; topH.add(topMesh); scene.add(topH);
-  const inner = (mesh, h) => { const m = new THREE.Mesh(mesh.geometry, mesh.material); m.scale.set(0.86, 0.84, 0.86); m.position.y = mesh.position.y + h * 0.08; m.renderOrder = 2; return m; }; // the moulding's inside face, a wall's thickness in
-  topH.add(inner(topMesh, 0.5));          // spans 0..0.5 at rest
-  const botH = new THREE.Group(), botMesh = new THREE.Mesh(roundBox(1.4, 0.75, 1.4, 0.06, { seg: [10, 6, 10] }), botMat);
-  botMesh.position.y = -0.375; botMesh.renderOrder = 2; botH.add(botMesh, inner(botMesh, 0.75));
-  const pinGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.34, 12);
-  [[-0.38, 0.2], [0.24, -0.34]].forEach(([x, z]) => { const pin = new THREE.Mesh(pinGeo, pinMat); pin.position.set(x, -0.375 - 0.17, z); botH.add(pin); });
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.26, 20), postMat); post.position.y = -0.375 - 0.13; botH.add(post);
-  scene.add(botH);                                                                                     // spans -0.75..0 at rest
-  const stem = new THREE.Group();
-  const stemBody = new THREE.Mesh(roundBox(0.5, 0.55, 0.5, 0.05, { seg: [6, 6, 6] }), stemMat);
-  const crossA = new THREE.Mesh(roundBox(0.34, 0.2, 0.09, 0.02, { seg: [4, 4, 4] }), stemMat); crossA.position.y = 0.55;
-  const crossB = new THREE.Mesh(roundBox(0.09, 0.2, 0.34, 0.02, { seg: [4, 4, 4] }), stemMat); crossB.position.y = 0.55;
-  stem.add(stemBody, crossA, crossB); scene.add(stem);                                                 // base y 0.075
-
-  const SPRING_H = 0.975, SPRING_BASE = -0.9, TUBE = 220, RAD = 12;
-  class Helix extends THREE.Curve {
-    getPoint(t, o = new THREE.Vector3()) { const a = t * Math.PI * 2 * 7; return o.set(Math.cos(a) * 0.2, t * SPRING_H, Math.sin(a) * 0.2); }
-  }
-  const springGeo = new THREE.TubeGeometry(new Helix(), TUBE, 0.03, RAD, false);
-  const springBase = springGeo.attributes.position.array.slice();
-  const spring = new THREE.Mesh(springGeo, springMat); spring.position.y = SPRING_BASE; scene.add(spring);
-  let springScale = 1;
-  const setSpring = (s) => { // squash the centre line only, keep the wire round
-    if (Math.abs(s - springScale) < 1e-4) return; springScale = s;
-    const a = springGeo.attributes.position.array;
-    for (let i = 0; i <= TUBE; i++) {
-      const dy = (i / TUBE) * SPRING_H * (s - 1);
-      for (let j = 0; j <= RAD; j++) { const k = ((i * (RAD + 1)) + j) * 3 + 1; a[k] = springBase[k] + dy; }
-    }
-    springGeo.attributes.position.needsUpdate = true;
-  };
-  // Two leaf springs in gold-plated brass, base at y -0.74. Each has a foot, a bend and a contact bump facing the other.
-  const contactA = new THREE.Mesh(strip([[-0.13, 0.022], [-0.03, 0.022], [0, 0.07], [0, 0.48], [0.022, 0.58], [0, 0.66]], 0.06, 0.34), contactMat);
-  const contactB = new THREE.Mesh(strip([[0.13, 0.022], [0.03, 0.022], [0, 0.07], [0, 0.4], [-0.022, 0.48], [0, 0.54]], 0.06, 0.34), contactMat2);
-  contactA.position.y = contactB.position.y = -0.74; scene.add(contactA, contactB);
+  const lensMat = physical({ color: 0xf4e6cf, roughness: 0.12, clearcoat: 1, transparent: true, opacity: 0.5, envMapIntensity: 2 }); // the clear window over the light slot
+  const capInsideMat = physical({ color: 0xcdbb98, roughness: 0.6 });
+  const hollowMat = new THREE.MeshBasicMaterial({ color: 0x0b0907 }); // the dark inside of the cap
+  const { topH, botH, stem, spring, setSpring, contactA, contactB, underside, SPRING_H, SPRING_BASE, springScale } = buildSwitch({ top: topMat, bottom: botMat, stem: stemMat, spring: springMat, contactA: contactMat, contactB: contactMat2, pin: pinMat, post: postMat, lens: lensMat, hollow: hollowMat, cap: capInsideMat });
+  scene.add(topH, botH, stem, spring, contactA, contactB); cap.add(underside);
   const spark = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 8), new THREE.MeshBasicMaterial({ color: 0x85eda5, transparent: true, opacity: 0 }));
   spark.position.set(0.48, -0.23, 0.18); scene.add(spark); // tiny mint "closed" light at the touch point
 
@@ -306,7 +277,7 @@ if (renderer) {
     const away = part(p, 'deskAway');
     const boardAway = Math.max(away, seg(p, 0.44, 0.56));
     uAway.value = seg(away, 0, 0.6); uBoard.value = seg(boardAway, 0, 0.6);
-    sunk.forEach(({ u, rest }, m) => { m.opacity = rest * (1 - seg(u === uBoard ? boardAway : away, 0.4, 1)); });
+    sunk.forEach(({ u, rest }, m) => { m.opacity = rest * (1 - seg(u === uBoard ? boardAway : away, 0.4, 1)); m.visible = m.opacity > 0.02; m.depthWrite = m.opacity > rest * 0.5; }); // a mostly faded part must not write depth, or it cuts into the switch behind it
     desk.visible = away < 0.999;
     board.caps.forEach((o) => { o.visible = boardAway < 0.999; });
     heroAO.value = 1 - boardAway;
@@ -398,7 +369,7 @@ if (renderer) {
     const s = clamp(W / 1440, 0.75, 1);
     const spots = [ // anchor, label offset in px, label side
       [[0.25, stem.position.y + 0.3, 0.25], [150, -70], 1],
-      [[-0.2, SPRING_BASE + SPRING_H * springScale * 0.45, 0.1], [-150, 40], -1],
+      [[-0.2, SPRING_BASE + SPRING_H * springScale() * 0.45, 0.1], [-150, 40], -1],
       [[contactB.position.x + 0.02, contactB.position.y + 0.3, 0.16], [150, 70], 1],
     ];
     spots.forEach(([a, [dx, dy], side], i) => {
