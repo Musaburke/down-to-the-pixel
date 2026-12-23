@@ -25,7 +25,7 @@ Along the way: every labelled part opens a short definition, every stop has a "G
 
 ## Built with
 
-Astro 7, TypeScript and Three.js, with hand-written shaders. Everything in the scene is built in code except three CC0 textures from Poly Haven (see [`CREDITS.md`](CREDITS.md)). Static files on Cloudflare Pages, with security headers and an enforced Content Security Policy (`public/_headers`).
+Astro 7, TypeScript and Three.js, with hand-written shaders. The scene is built in code, apart from three models (the candlestick, the plant and the notebook) and three photo textures, all CC0 from Poly Haven (see [`CREDITS.md`](CREDITS.md)). Static files on Cloudflare Pages, with security headers and an enforced Content Security Policy (`public/_headers`).
 
 It holds 60 fps on a recent laptop. The later stops' shaders and textures are warmed up while you are still on the desk, so the first scroll into them doesn't stall. Reduced motion shows still frames, and without WebGL or JavaScript the words read as a plain article.
 

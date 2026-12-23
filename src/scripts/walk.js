@@ -117,7 +117,8 @@ if (renderer) {
   const floorMat = photo(new THREE.MeshStandardMaterial({ color: 0xb3a494, roughness: 0.6, metalness: 0, transparent: true, envMapIntensity: 0.6 }), 'oak_veneer_01', { nor: 0.5 }); // the oak desk top
   floorMat.userData.rough = 1;
   const brassMat = fadeable({ color: 0x8a7444, metalness: 1, roughness: 0.4, envMapIntensity: 0.9 }); // satin brass plate and lip
-  const housingMat = fadeable({ color: 0x24201c, roughness: 0.5 });
+  const housingMat = fadeable({ color: 0x2a251f, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  const boardStemMat = fadeable({ color: 0xb4712f, roughness: 0.35 }); // the amber stems, as in the opened switch
   const bedMat = fadeable({ color: 0x2c2620, metalness: 0.8, roughness: 0.5, normalMap: pbt, normalScale: new THREE.Vector2(0.12, 0.12) }); // the plate the switches clip into: dark bronze
   const shadeMat = new THREE.MeshBasicMaterial({ color: 0x050403, transparent: true });
   const metalMat = fadeable({ color: 0xb59a5c, metalness: 1, roughness: 0.3, normalMap: pbt, normalScale: new THREE.Vector2(0.04, 0.04) });
@@ -143,7 +144,7 @@ if (renderer) {
   const desk = new THREE.Group(); scene.add(desk); // everything that falls away on the way into the switch
   const floor = new THREE.Mesh(new THREE.BoxGeometry(420, 3, 300), floorMat); // the desk top, big enough that its edges stay out of frame or in the fog
   floor.position.set(10, DESK_Y - 1.5, -60); boxUV(floor, 120, true); floor.receiveShadow = true; desk.add(floor);
-  const board = buildBoard({ capMats: keyMats, wood: woodMat, brass: brassMat, housing: housingMat, bed: bedMat, sleeve: sleeveMat, metal: metalMat, shade: shadeMat });
+  const board = buildBoard({ capMats: keyMats, wood: woodMat, brass: brassMat, housing: housingMat, stem: boardStemMat, bed: bedMat, sleeve: sleeveMat, metal: metalMat, shade: shadeMat });
   desk.add(board.group);
   const caseShadowMat = new THREE.MeshBasicMaterial({ map: softRect(52 / 21, 0.82, 0.85), transparent: true, depthWrite: false });
   const caseShadow = new THREE.Mesh(new THREE.PlaneGeometry(52, 21), caseShadowMat); // the dark the lamp cannot reach under the case
@@ -180,7 +181,7 @@ if (renderer) {
   scene.add(corner.group, corner.lights);
   if (solo) { board.group.visible = false; caseShadow.visible = false; }
   const inRoom = (root) => root.traverse((m) => { [m.material].flat().forEach((mat) => { if (mat?.isMeshStandardMaterial) { mat.envMap = roomEnv; mat.needsUpdate = true; } }); });
-  inRoom(desk); inRoom(corner.group); corner.arrived.then(() => inRoom(corner.group));
+  inRoom(desk); inRoom(corner.group); corner.arrived.then(() => { inRoom(corner.group); dirty = true; }); waiting.push(corner.arrived); // the stage lights once the props are on the desk
   const bounce = new THREE.DirectionalLight(0xffdcb8, 0); bounce.position.set(18, 7, 50); scene.add(bounce); // lamplight coming back off the room, so the near faces are not black
 
   /* ---------- the switch ---------- */

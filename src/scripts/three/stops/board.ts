@@ -5,7 +5,7 @@ import { DISH, roundBox, loop, sweep, face, join, boxUV } from '../geometry.ts';
 import { tex } from '../textures.ts';
 
 export const DESK_Y = -1.75; // desk top; one unit is about 10 mm
-export const PLATE_Y = 0.08, CAP_Y = 0.72, RIM_Y = 0.74;
+export const PLATE_Y = 0.08, CAP_Y = 0.72, RIM_Y = 1.1;
 export const CAP = { w: 1.8, h: 0.78, r: 0.13, taper: 0.22, dish: 0.08 };
 export const PITCH = 1.92, GAP = 0.12, INSET = (CAP.w / 2) * CAP.taper;
 export const BOARD = { x: 4.8, z: -3.36, w: 43.2, d: 12.48 }; // the key field: 22.5 by 6.5 key units
@@ -36,7 +36,7 @@ const WEAR: Record<string, number> = { '': 0.9, E: 0.7, T: 0.5, A: 0.65, O: 0.5,
 /** The hero cap's geometry and its legend decal, shared with the board so every cap matches it. */
 export const capGeo = (): THREE.BufferGeometry => roundBox(CAP.w, CAP.h, CAP.w, CAP.r, { taper: CAP.taper, dish: CAP.dish });
 export const decalGeo = (): THREE.BufferGeometry => {
-  const g = new THREE.PlaneGeometry(0.62, 0.62, 12, 1); g.rotateX(-Math.PI / 2);
+  const g = new THREE.PlaneGeometry(0.8, 0.8, 12, 1); g.rotateX(-Math.PI / 2);
   const pos = g.attributes.position!, hx = (CAP.w / 2) * (1 - CAP.taper);
   for (let i = 0; i < pos.count; i++) pos.setY(i, CAP.h + DISH(pos.getX(i), hx, CAP.dish) + 0.004);
   g.computeVertexNormals(); return g;
@@ -63,7 +63,7 @@ const mulberry = (a: number) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t 
 
 export interface BoardOptions {
   capMats: Record<Tone, THREE.Material>;
-  wood: THREE.Material; brass: THREE.Material; housing: THREE.Material; bed: THREE.Material; sleeve: THREE.Material; metal: THREE.Material; shade: THREE.Material;
+  wood: THREE.Material; brass: THREE.Material; housing: THREE.Material; stem: THREE.Material; bed: THREE.Material; sleeve: THREE.Material; metal: THREE.Material; shade: THREE.Material;
 }
 export interface Board {
   group: THREE.Group;
@@ -83,16 +83,18 @@ export function buildBoard(o: BoardOptions): Board {
   /* ---------- case: one walnut block, chamfered, with a brass lip around the key field ---------- */
   const outer = loop(BOARD.w + 4.3, BOARD.d + 4.3, 1.15, 14), inner = loop(BOARD.w + 0.5, BOARD.d + 0.5, 0.4, 8);
   const foot = DESK_Y + 0.14, LIP = 0.17;
-  const shell = sweep(outer, [[-0.45, foot], [-0.4, foot + 0.06], [0, foot + 0.42], [0, RIM_Y - 0.4], [-0.04, RIM_Y - 0.34], [-0.34, RIM_Y - 0.04], [-0.4, RIM_Y]]);
+  const LINE = 0.2; // the brass line let into the side, all the way round
+  const shell = sweep(outer, [[-1.6, foot], [-1.52, foot + 0.06], [-0.1, -0.52], [-0.02, -0.44], [0, -0.36], [0, LINE], [-0.05, LINE], [-0.05, LINE + 0.17], [0, LINE + 0.17], [0, RIM_Y - 0.46], [-0.03, RIM_Y - 0.4], [-0.44, RIM_Y - 0.05], [-0.52, RIM_Y]]); // undercut below, so the case looks slim and lifted; a broad chamfer above
   const well = sweep(inner, [[LIP + 0.05, RIM_Y], [LIP + 0.01, RIM_Y - 0.04], [LIP + 0.01, RIM_Y - 0.09]]); // the wood's inner edge, down to the brass
-  const base = face(outer, foot, undefined, -0.45); // the underside closes the block, so the lamp cannot shine through it
+  const base = face(outer, foot, undefined, -1.6); // the underside closes the block, so the lamp cannot shine through it
   { const ix = base.index!, n = base.attributes.normal!; for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i); ix.setX(i, ix.getX(i + 1)); ix.setX(i + 1, a); } for (let i = 0; i < n.count; i++) n.setY(i, -1); }
-  const wood = new THREE.Mesh(join([shell, face(outer, RIM_Y, inner, -0.4, LIP + 0.05), well, base]), o.wood);
+  const wood = new THREE.Mesh(join([shell, face(outer, RIM_Y, inner, -0.52, LIP + 0.05), well, base]), o.wood);
   wood.position.set(BOARD.x, 0, BOARD.z); boxUV(wood, 28); // a tight tile keeps the grain sharp at the hero distance
   const lip = sweep(inner, [[LIP + 0.01, RIM_Y - 0.06], [0.03, RIM_Y - 0.06], [0, RIM_Y - 0.09], [0, PLATE_Y]]); // brass: level lip, eased edge, wall down to the plate
   const plate = new THREE.Mesh(lip, o.brass);
   const bed = new THREE.Mesh(face(inner, PLATE_Y), o.bed); bed.position.set(BOARD.x, 0, BOARD.z); bed.receiveShadow = true; // the dark plate the switches clip into
   plate.position.copy(wood.position);
+  const inlay = new THREE.Mesh(sweep(outer, [[-0.04, LINE], [0.05, LINE + 0.02], [0.075, LINE + 0.07], [0.055, LINE + 0.12], [-0.04, LINE + 0.17]]), o.brass); inlay.position.copy(wood.position); inlay.receiveShadow = true; group.add(inlay);
   group.add(wood, plate, bed); // rubber feet lift the case a hair off the desk: the gap under it reads as a dark line
 
   /* ---------- caps ---------- */
@@ -114,14 +116,18 @@ export function buildBoard(o: BoardOptions): Board {
     list.forEach((k, i) => { m.setMatrixAt(i, pose.get(k)!); const v = 0.955 + rnd() * 0.09; m.setColorAt(i, tint.setRGB(v, v * (0.992 + rnd() * 0.016), v * (0.985 + rnd() * 0.02))); }); // no two caps come out of the mould quite alike
     m.renderOrder = 1; m.castShadow = m.receiveShadow = true; group.add(m); caps.push(m);
   });
-  // A dark switch housing under every cap, so the gaps between caps look down onto something.
-  const housings = new THREE.InstancedMesh(roundBox(1.42, 0.4, 1.42, 0.06, { taper: 0.12, seg: [4, 3, 4] }), o.housing, board.length);
-  board.forEach((k, i) => { dummy.position.copy(keyAt(k, kv)); dummy.position.y = PLATE_Y; dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); housings.setMatrixAt(i, dummy.matrix); });
-  housings.receiveShadow = housings.castShadow = true; group.add(housings); caps.push(housings); caps.push(bed);
+  // A real switch under every cap: a flanged lower half, a sloped upper half and the amber stem, seen in the gaps.
+  const lift = (g: THREE.BufferGeometry, y: number) => g.translate(0, y, 0);
+  const shellGeo = join([lift(roundBox(1.56, 0.1, 1.56, 0.04, { seg: [4, 2, 4] }), 0), lift(roundBox(1.4, 0.2, 1.4, 0.05, { seg: [4, 2, 4] }), 0.08), lift(roundBox(1.34, 0.36, 1.34, 0.06, { inset: 0.16, seg: [6, 4, 6] }), 0.27), lift(roundBox(0.8, 0.07, 0.66, 0.03, { seg: [3, 2, 3] }), 0.6)]);
+  const stemGeo = join([roundBox(0.42, 0.5, 0.13, 0.03, { seg: [3, 2, 2] }), roundBox(0.13, 0.5, 0.42, 0.03, { seg: [2, 2, 3] })]);
+  const under = ([[shellGeo, o.housing, 0], [stemGeo, o.stem, 0.5]] as const).map(([g, mat, y]) => { const m = new THREE.InstancedMesh(g, mat, board.length);
+    board.forEach((k, i) => { dummy.position.copy(keyAt(k, kv)); dummy.position.y = PLATE_Y + y; dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); });
+    m.receiveShadow = m.castShadow = true; return m; });
+  group.add(...under); caps.push(...under, bed);
 
   /* ---------- legends: one atlas, one instanced decal that takes the scene's light ---------- */
   const labelled = board.filter((k) => k.l);
-  const LEG = [...new Set(labelled.map((k) => k.l))], COLS = 10, CELL = 204;
+  const LEG = [...new Set(labelled.map((k) => k.l))], COLS = 10, CELL = 256;
   const atlas = () => tex(COLS * CELL, (g) => {
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     LEG.forEach((l, i) => { const size = CELL * (l.length > 3 ? 0.25 : l.length > 2 ? 0.3 : l.length > 1 ? 0.38 : 0.52);
@@ -172,7 +178,7 @@ export function buildBoard(o: BoardOptions): Board {
   const turned: [number, number][] = [[0.2, -1.5], [0.32, -1.42], [0.36, -1.1], [0.36, -0.5], [0.42, -0.46], [0.42, 0.3], [0.36, 0.34], [0.36, 1.1], [0.32, 1.42], [0.2, 1.5]];
   const barrel = new THREE.Mesh(new THREE.LatheGeometry(turned.map(([x, y]) => new THREE.Vector2(x, y)), 28), o.metal);
   barrel.position.copy(JOIN); barrel.quaternion.setFromUnitVectors(up, new THREE.Vector3(-8.5, 0, -5.9).normalize());
-  [cable, plug, barrel, wood, plate].forEach((m) => { m.castShadow = m.receiveShadow = true; });
+  [cable, plug, barrel, wood, plate, inlay].forEach((m) => { m.castShadow = m.receiveShadow = true; });
   plate.receiveShadow = false; // a thin polished lip: filtered shadow noise would show on it as a pattern
   const lie = new THREE.Mesh(new THREE.TubeGeometry(spine, 300, R * 2.6, 6, false), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
   { const p = lie.geometry.attributes.position!; for (let i = 0; i < p.count; i++) p.setY(i, DESK_Y + 0.012); } // the cable's contact shadow, pressed flat on the desk
